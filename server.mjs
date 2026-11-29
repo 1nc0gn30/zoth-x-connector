@@ -143,6 +143,7 @@ function sendTweet(text, creds) {
     const body = Buffer.from(JSON.stringify({ text }), 'utf8');
     const req = https.request(urlStr, {
       method: 'POST',
+      timeout: 8000,
       headers: {
         Authorization: oauthHeader('POST', urlStr, creds),
         'Content-Type': 'application/json',
@@ -162,6 +163,7 @@ function sendTweet(text, creds) {
       });
     });
     req.on('error', reject);
+    req.on('timeout', () => req.destroy(new Error('tweet request timed out')));
     req.write(body);
     req.end();
   });
@@ -227,14 +229,62 @@ async function buildStatus() {
   };
 }
 
-function sendJson(res, status, data) {
+function isLoopbackOrigin(origin) {
+  if (!origin) return false;
+  try {
+    const u = new URL(origin);
+    return (u.protocol === 'http:' || u.protocol === 'https:') &&
+      (u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '::1');
+  } catch { return false; }
+}
+
+// Fleet baseline: loopback-only CORS (never `*` — these routes post to X
+// and write vault secrets), nosniff + frame-ancestors on every response.
+// No X-Frame-Options: would blank the :3000 studio iframe embed.
+function fleetHeaders(req) {
+  const headers = {
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy':
+      "frame-ancestors 'self' http://127.0.0.1:* http://localhost:*",
+  };
+  const origin = (req.headers.origin || '').trim();
+  if (origin.startsWith('http://127.0.0.1') || origin.startsWith('http://localhost')) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers['Vary'] = 'Origin';
+  }
+  headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS';
+  headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization';
+  return headers;
+}
+
+function sendJson(req, res, status, data) {
   const body = Buffer.from(JSON.stringify(data, null, 2));
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': body.length,
-    'Cache-Control': 'no-store'
+    'Cache-Control': 'no-store',
+    ...fleetHeaders(req)
   });
   res.end(body);
+}
+
+function denyCrossOrigin(req, res) {
+  const origin = req.headers.origin;
+  if (origin && !isLoopbackOrigin(origin)) {
+    sendJson(req, res, 403, { ok: false, error: 'Cross-origin request blocked.' });
+    req.socket?.destroy?.();
+    return true;
+  }
+  return false;
+}
+
+function bodyErrorStatus(err) {
+  return /invalid json|too large|payload/i.test(err?.message || '') ? 400 : 500;
+}
+
+function publicError(err) {
+  return bodyErrorStatus(err) === 400 ? err.message : 'Internal error';
 }
 
 function readBody(req) {
@@ -263,18 +313,23 @@ const server = http.createServer(async (req, res) => {
   const pathname = url.pathname;
 
   try {
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, fleetHeaders(req));
+      return res.end();
+    }
+    if (req.method === 'POST' && denyCrossOrigin(req, res)) return;
     if (req.method === 'GET' && pathname === '/health') {
-      return sendJson(res, 200, { ok: true, service: 'zoth-x-connector', port: PORT, version: '1.0.0' });
+      return sendJson(req, res, 200, { ok: true, service: 'zoth-x-connector', port: PORT, version: '1.0.0' });
     }
 
     if (req.method === 'GET' && pathname === '/api/status') {
-      return sendJson(res, 200, await buildStatus());
+      return sendJson(req, res, 200, await buildStatus());
     }
 
     if (req.method === 'POST' && pathname === '/api/run-slot') {
       const body = await readBody(req);
       if (!fs.existsSync(MULTI_HUB_SCRIPT)) {
-        return sendJson(res, 404, { ok: false, error: `Multi-hub script not found at ${MULTI_HUB_SCRIPT}` });
+        return sendJson(req, res, 404, { ok: false, error: `Multi-hub script not found at ${MULTI_HUB_SCRIPT}` });
       }
       const args = [MULTI_HUB_SCRIPT, '--run-slot'];
       if (body.dryRun) args.push('--dry-run');
@@ -285,7 +340,7 @@ const server = http.createServer(async (req, res) => {
         args.push('--slot', String(Number(body.slot)));
       }
       const out = await runCmd(process.execPath, args, 120000);
-      return sendJson(res, out.ok ? 200 : 500, {
+      return sendJson(req, res, out.ok ? 200 : 500, {
         ok: out.ok,
         dryRun: Boolean(body.dryRun),
         output: (out.stdout + '\n' + out.stderr).trim()
@@ -297,13 +352,13 @@ const server = http.createServer(async (req, res) => {
       const action = body.action;
       if (action === 'start' || action === 'stop' || action === 'restart') {
         const out = await runCmd('systemctl', ['--user', action, 'x-multi-hub.timer']);
-        return sendJson(res, out.ok ? 200 : 500, { ok: out.ok, action, message: (out.stdout + out.stderr).trim() || `Timer ${action}ed` });
+        return sendJson(req, res, out.ok ? 200 : 500, { ok: out.ok, action, message: (out.stdout + out.stderr).trim() || `Timer ${action}ed` });
       }
       if (action === 'schedule') {
         const hours = Array.isArray(body.hours)
           ? Array.from(new Set(body.hours.map(Number).filter(h => Number.isInteger(h) && h >= 0 && h <= 23))).sort((a, b) => a - b)
           : [];
-        if (!hours.length) return sendJson(res, 400, { ok: false, error: 'Select at least one hour (0-23).' });
+        if (!hours.length) return sendJson(req, res, 400, { ok: false, error: 'Select at least one hour (0-23).' });
         const calHours = hours.map(h => String(h).padStart(2, '0')).join(',');
         const unit = `[Unit]
 Description=Run World of Zoth X Multi-Hub Poster (${hours.length}x Daily)
@@ -320,28 +375,28 @@ WantedBy=timers.target
         fs.writeFileSync(TIMER_PATH, unit, 'utf8');
         await runCmd('systemctl', ['--user', 'daemon-reload']);
         const out = await runCmd('systemctl', ['--user', 'restart', 'x-multi-hub.timer']);
-        return sendJson(res, out.ok ? 200 : 500, { ok: out.ok, hours, message: `Updated schedule to ${calHours}:00` });
+        return sendJson(req, res, out.ok ? 200 : 500, { ok: out.ok, hours, message: `Updated schedule to ${calHours}:00` });
       }
-      return sendJson(res, 400, { ok: false, error: 'Unknown timer action' });
+      return sendJson(req, res, 400, { ok: false, error: 'Unknown timer action' });
     }
 
     if (req.method === 'POST' && pathname === '/api/post-now') {
       const body = await readBody(req);
       const handle = String(body.handle || '').replace(/^@/, '').trim();
       const text = String(body.text || '').trim();
-      if (!handle || !/^[a-zA-Z0-9_]+$/.test(handle)) return sendJson(res, 400, { ok: false, error: 'Invalid X handle.' });
-      if (!text || text.length > 280) return sendJson(res, 400, { ok: false, error: 'Post text must be 1–280 characters.' });
+      if (!handle || !/^[a-zA-Z0-9_]+$/.test(handle)) return sendJson(req, res, 400, { ok: false, error: 'Invalid X handle.' });
+      if (!text || text.length > 280) return sendJson(req, res, 400, { ok: false, error: 'Post text must be 1–280 characters.' });
 
       const env = parseEnvFile(X_ENV_PATH);
       const creds = getHandleCreds(env, handle);
       if (!creds.apiKey || !creds.apiSecret || !creds.accessToken || !creds.accessSecret) {
-        return sendJson(res, 400, { ok: false, error: `@${handle} is not connected in Zoth Vault (${X_ENV_PATH}).` });
+        return sendJson(req, res, 400, { ok: false, error: `@${handle} is not connected in Zoth Vault (${X_ENV_PATH}).` });
       }
       if (body.dryRun) {
-        return sendJson(res, 200, { ok: true, dryRun: true, handle, length: text.length, preview: text });
+        return sendJson(req, res, 200, { ok: true, dryRun: true, handle, length: text.length, preview: text });
       }
       const tweet = await sendTweet(text, creds);
-      return sendJson(res, 200, {
+      return sendJson(req, res, 200, {
         ok: true,
         id: tweet.id,
         url: `https://x.com/${handle}/status/${tweet.id}`
@@ -356,33 +411,34 @@ WantedBy=timers.target
       if (body.bearerToken) env.X_BEARER_TOKEN = String(body.bearerToken).trim();
       if (body.handle && body.accessToken && body.accessSecret) {
         const cleanHandle = String(body.handle).replace(/^@/, '').trim();
-        if (!/^[a-zA-Z0-9_]+$/.test(cleanHandle)) return sendJson(res, 400, { ok: false, error: 'Invalid X handle.' });
+        if (!/^[a-zA-Z0-9_]+$/.test(cleanHandle)) return sendJson(req, res, 400, { ok: false, error: 'Invalid X handle.' });
         const keyUpper = cleanHandle.toUpperCase().replace(/[^A-Z0-9]/g, '_');
         env[`X_TOKEN_${keyUpper}`] = String(body.accessToken).trim();
         env[`X_SECRET_${keyUpper}`] = String(body.accessSecret).trim();
       }
       writeEnvFile(X_ENV_PATH, env);
-      return sendJson(res, 200, { ok: true, message: 'Saved securely to Zoth Vault (chmod 600).' });
+      return sendJson(req, res, 200, { ok: true, message: 'Saved securely to Zoth Vault (chmod 600).' });
     }
 
     // Static assets
     let relPath = pathname === '/' ? '/index.html' : pathname;
     const safePath = path.normalize(path.join(PUBLIC_DIR, relPath));
     if (!safePath.startsWith(PUBLIC_DIR)) {
-      res.writeHead(403);
+      res.writeHead(403, fleetHeaders(req));
       return res.end('Forbidden');
     }
     if (fs.existsSync(safePath) && fs.statSync(safePath).isFile()) {
       const ext = path.extname(safePath);
-      res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+      res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', ...fleetHeaders(req) });
       return fs.createReadStream(safePath).pipe(res);
     }
     // SPA fallback
     const idx = path.join(PUBLIC_DIR, 'index.html');
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...fleetHeaders(req) });
     return fs.createReadStream(idx).pipe(res);
   } catch (err) {
-    return sendJson(res, 500, { ok: false, error: err.message });
+    const code = bodyErrorStatus(err);
+    return sendJson(req, res, code, { ok: false, error: publicError(err) });
   }
 });
 

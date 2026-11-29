@@ -181,6 +181,66 @@ describe('zoth-x-connector — ephemeral read-only HTTP contract', () => {
     assert.equal(body.ok, false);
     assert.match(body.error, /not connected in Zoth Vault/i);
   });
+
+  it('fleet headers on every response, no X-Frame-Options, loopback-only CORS', async () => {
+    const res = await fetch(`${baseUrl}/health`, { headers: { Origin: 'http://127.0.0.1:3000' } });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(res.headers.get('content-security-policy') || '', /frame-ancestors 'self'/);
+    assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(res.headers.get('x-frame-options'), null);
+    assert.equal(res.headers.get('access-control-allow-origin'), 'http://127.0.0.1:3000');
+    assert.equal(res.headers.get('vary'), 'Origin');
+
+    const evil = await fetch(`${baseUrl}/health`, { headers: { Origin: 'https://evil.example' } });
+    assert.equal(evil.headers.get('access-control-allow-origin'), null);
+
+    const spa = await fetch(`${baseUrl}/no-such-route-xyz`);
+    assert.equal(spa.status, 200); // SPA fallback serves index.html
+    assert.equal(spa.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(spa.headers.get('content-security-policy') || '', /frame-ancestors/);
+  });
+
+  it('cross-origin POST blocked, malformed JSON 400s, oversize body 413s', async () => {
+    const xpost = await fetch(`${baseUrl}/api/post-now`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: JSON.stringify({ handle: 'neal', text: 'x'.repeat(10), dryRun: true })
+    });
+    assert.equal(xpost.status, 403);
+
+    const bad = await fetch(`${baseUrl}/api/post-now`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{not json'
+    });
+    assert.equal(bad.status, 400);
+
+    // Oversize upload: server answers 413 and resets the socket mid-send,
+    // so the client may see ECONNRESET instead of the status — either proves refusal.
+    try {
+      const big = await fetch(`${baseUrl}/api/timer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"action":"start","pad":"' + 'y'.repeat(2 * 1024 * 1024) + '"}'
+      });
+      assert.equal(big.status, 413);
+    } catch (err) {
+      const text = `${err?.message || ''} ${err?.cause?.message || ''} ${err?.cause?.code || ''}`;
+      assert.match(text, /ECONNRESET|socket hang up|other side/i);
+    }
+  });
+});
+
+describe('zoth-x-connector — UI escape pin', () => {
+  it('post URLs are attribute-escaped before innerHTML', () => {
+    const js = fs.readFileSync(path.join(ROOT, 'public/app.js'), 'utf8');
+    assert.ok(js.includes('function escAttr'));
+    assert.ok(js.includes('escAttr(acc.lastPost.url)'));
+    assert.ok(!/<[a-zA-Z][^>]*\sonclick\s*=/i.test(
+      fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8')
+    ), 'index.html must not use inline handlers');
+  });
 });
 
 describe('zoth-x-connector — production guardrail invariants', () => {

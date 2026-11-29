@@ -1,5 +1,10 @@
 const $ = (id) => document.getElementById(id);
 
+// Post URLs come from local state but land in markup — escape the attribute.
+function escAttr(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+}
+
 let selectedHours = new Set([9, 12, 15, 18, 21]);
 
 function setConsole(text) {
@@ -68,7 +73,7 @@ async function refreshStatus() {
       row.className = 'account-row';
 
       const lastHtml = acc.lastPost?.url
-        ? `<a href="${acc.lastPost.url}" target="_blank" rel="noopener">Last post ↗</a> · ${new Date(acc.lastPost.at).toLocaleString()}`
+        ? `<a href="${escAttr(acc.lastPost.url)}" target="_blank" rel="noopener">Last post ↗</a> · ${new Date(acc.lastPost.at).toLocaleString()}`
         : 'No posts dispatched yet';
 
       row.innerHTML = `
