@@ -72,7 +72,7 @@ describe('zoth-x-connector — syntax & CLI checks', () => {
     });
     const data = JSON.parse(out);
     assert.equal(data.id, 'zoth-x-connector');
-    assert.equal(data.version, '1.0.0');
+    assert.equal(data.version, '1.1.0');
     assert.equal(data.vaultExists, false);
     assert.equal(data.license, '100% Free & Open Access');
     assert.equal(data.support.stripe, 'https://buy.stripe.com/3cIfZg27PdKo2D64Ocfw40X');
@@ -122,7 +122,7 @@ describe('zoth-x-connector — ephemeral read-only HTTP contract', () => {
     assert.equal(body.ok, true);
     assert.equal(body.service, 'zoth-x-connector');
     assert.equal(body.port, port);
-    assert.equal(body.version, '1.0.0');
+    assert.equal(body.version, '1.1.0');
   });
 
   it('GET /api/status returns 200 with isolated vault & accounts contract (no secrets)', async () => {

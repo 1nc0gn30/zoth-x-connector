@@ -311,6 +311,27 @@ h3 {
 
 .logs-box { max-height: 320px; }
 
+.thread-preview { display: grid; gap: 10px; margin-top: 12px; }
+.thread-card {
+  background: #0F172A;
+  border: 1px solid #1E293B;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.thread-card .thread-meta {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: #94A3B8;
+  margin-bottom: 6px;
+}
+.thread-card .thread-meta .ok { color: #34D399; }
+.thread-card .thread-meta .bad { color: #F87171; }
+
 .accounts-list {
   display: grid;
   gap: 12px;

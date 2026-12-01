@@ -168,6 +168,49 @@ async function submitPost(dryRun) {
 }
 
 $('btnPostDry').addEventListener('click', () => submitPost(true));
+
+function renderThreadPreview() {
+  const host = $('threadPreview');
+  if (!host) return;
+  while (host.firstChild) host.removeChild(host.firstChild);
+  if (typeof XThreader === 'undefined') {
+    setConsole('Thread splitter unavailable (threader.js failed to load).');
+    return;
+  }
+  const parts = XThreader.splitThread($('postText').value);
+  const st = XThreader.threadStats(parts);
+  if (!parts.length) {
+    setConsole('Thread splitter: composer is empty — write something first.');
+    return;
+  }
+  parts.forEach((p, i) => {
+    const card = document.createElement('div');
+    card.className = 'thread-card';
+    const meta = document.createElement('div');
+    meta.className = 'thread-meta';
+    const tag = document.createElement('span');
+    tag.textContent = `${i + 1}/${parts.length}`;
+    const count = document.createElement('span');
+    count.textContent = `${p.length}/280`;
+    count.className = p.length <= 280 ? 'ok' : 'bad';
+    meta.append(tag, count);
+    const body = document.createElement('div');
+    body.textContent = p;
+    card.append(meta, body);
+    host.appendChild(card);
+  });
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'btn btn-line';
+  copy.textContent = 'Copy Thread Text';
+  copy.addEventListener('click', () => {
+    if (navigator.clipboard) navigator.clipboard.writeText(parts.join('\n\n')).catch(() => {});
+  });
+  host.appendChild(copy);
+  setConsole(`🧵 Thread: ${st.count} post${st.count === 1 ? '' : 's'} · ${st.withinLimit ? 'all within 280' : 'OVER LIMIT — check parts'}.`);
+}
+const threadBtn = $('btnThread');
+if (threadBtn) threadBtn.addEventListener('click', renderThreadPreview);
 $('postForm').addEventListener('submit', (e) => {
   e.preventDefault();
   submitPost(false);
