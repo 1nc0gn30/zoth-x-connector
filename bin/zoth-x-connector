@@ -8,7 +8,7 @@ const PORT = 8152;
 const args = process.argv.slice(2);
 
 if (args.includes('--help') || args.includes('-h')) {
-  console.log(`zoth-x-connector v1.1.0 — Sovereign X (Twitter) API Controller & Vault Configurator
+  console.log(`zoth-x-connector v1.2.0 — Sovereign X (Twitter) API Controller & Vault Configurator
 
 Usage:
   zoth-x-connector                Start local workstation server on http://127.0.0.1:${PORT}
@@ -31,7 +31,7 @@ if (args.includes('--json') || args.includes('--status')) {
   const state = fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, 'utf8')) : { accounts: {} };
   const payload = {
     id: 'zoth-x-connector',
-    version: '1.1.0',
+    version: '1.2.0',
     endpoint: `http://127.0.0.1:${PORT}`,
     vaultExists: fs.existsSync(vaultPath),
     timerState,
@@ -45,7 +45,7 @@ if (args.includes('--json') || args.includes('--status')) {
   if (args.includes('--json')) {
     console.log(JSON.stringify(payload, null, 2));
   } else {
-    console.log(`✦ Zoth X Connector (v1.1.0)`);
+    console.log(`✦ Zoth X Connector (v1.2.0)`);
     console.log(`  Workstation : http://127.0.0.1:${PORT}`);
     console.log(`  Timer State : ${timerState}`);
     console.log(`  Vault Ready : ${payload.vaultExists ? 'YES' : 'NO'}`);

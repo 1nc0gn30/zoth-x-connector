@@ -205,7 +205,7 @@ async function buildStatus() {
   return {
     ok: true,
     service: 'zoth-x-connector',
-    version: '1.1.0',
+    version: '1.2.0',
     vault: {
       path: X_ENV_PATH,
       exists: fs.existsSync(X_ENV_PATH),
@@ -319,7 +319,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && denyCrossOrigin(req, res)) return;
     if (req.method === 'GET' && pathname === '/health') {
-      return sendJson(req, res, 200, { ok: true, service: 'zoth-x-connector', port: PORT, version: '1.1.0' });
+      return sendJson(req, res, 200, { ok: true, service: 'zoth-x-connector', port: PORT, version: '1.2.0' });
     }
 
     if (req.method === 'GET' && pathname === '/api/status') {

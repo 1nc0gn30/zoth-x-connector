@@ -247,4 +247,56 @@ $('vaultForm').addEventListener('submit', async (e) => {
 });
 
 renderHoursGrid();
-refreshStatus();
+refreshStatus().finally(() => { try { applyDraftViewFromURL(); } catch (e) { /* composer ready without a draft */ } });
+
+// Shareable draft links (?handle=&draft=). Prefill only — never posts,
+// never touches vault/token fields.
+function buildDraftLink() {
+  const q = (typeof XShare !== 'undefined') ? XShare.buildDraftQuery({
+    handle: $('postHandle').value,
+    draft: $('postText').value.trim()
+  }) : '';
+  return window.location.origin + window.location.pathname + q;
+}
+function applyDraftViewFromURL() {
+  if (window.__draftViewConsumed || typeof XShare === 'undefined') return;
+  window.__draftViewConsumed = true;
+  const v = XShare.parseDraftView(window.location.search || '');
+  if (!v) return;
+  if (v.handle) {
+    const sel = $('postHandle');
+    const has = Array.prototype.some.call(sel.options, o => o.value === v.handle || o.text === '@' + v.handle);
+    if (has) {
+      for (const o of sel.options) {
+        if (o.value === v.handle || o.text === '@' + v.handle) { sel.value = o.value; break; }
+      }
+    }
+  }
+  if (v.draft) {
+    $('postText').value = v.draft;
+    $('charCount').textContent = `${v.draft.length} / 280`;
+  }
+}
+function fallbackCopyDraftLink(link, done) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = link;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+  } catch (e) { /* clipboard unavailable; link still built */ }
+  if (done) done();
+}
+$('btnShareDraft').addEventListener('click', () => {
+  const link = buildDraftLink();
+  const done = () => setConsole('⧉ Draft link copied — opening it prefills handle + text (never auto-posts).');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(link).then(done).catch(() => fallbackCopyDraftLink(link, done));
+  } else {
+    fallbackCopyDraftLink(link, done);
+  }
+});
