@@ -196,7 +196,15 @@ function renderThreadPreview() {
     meta.append(tag, count);
     const body = document.createElement('div');
     body.textContent = p;
-    card.append(meta, body);
+    const copyOne = document.createElement('button');
+    copyOne.type = 'button';
+    copyOne.className = 'btn btn-line copy-part';
+    copyOne.textContent = `Copy post ${i + 1}`;
+    copyOne.dataset.part = String(i);
+    copyOne.addEventListener('click', () => {
+      if (navigator.clipboard) navigator.clipboard.writeText(parts[i]).catch(() => {});
+    });
+    card.append(meta, body, copyOne);
     host.appendChild(card);
   });
   const copy = document.createElement('button');

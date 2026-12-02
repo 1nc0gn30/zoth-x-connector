@@ -52,9 +52,11 @@ test('composer wires the splitter with textContent-only rendering', () => {
     assert.ok(html.includes(needle), `index.html missing: ${needle}`);
   }
   const app = fs.readFileSync(path.join(ROOT, 'public/app.js'), 'utf8');
-  for (const needle of ['renderThreadPreview', 'XThreader.splitThread', 'threadStats', 'Copy Thread Text']) {
+  for (const needle of ['renderThreadPreview', 'XThreader.splitThread', 'threadStats', 'Copy Thread Text', 'Copy post', 'copy-part', 'dataset.part']) {
     assert.ok(app.includes(needle), `app.js missing: ${needle}`);
   }
-  const renderSpan = app.slice(app.indexOf('function renderThreadPreview'));
-  assert.ok(!/\.innerHTML\s*=(?!=)/.test(renderSpan.slice(0, 2200)), 'preview must use textContent, never innerHTML');
+  const renderStart = app.indexOf('function renderThreadPreview');
+  const renderEnd = app.indexOf('\nconst threadBtn', renderStart);
+  const renderSpan = app.slice(renderStart, renderEnd === -1 ? undefined : renderEnd);
+  assert.ok(!/\.innerHTML\s*=(?!=)/.test(renderSpan), 'preview must use textContent, never innerHTML');
 });
